@@ -33,7 +33,7 @@
   ],
   "signature": {
     "files": {
-      "README.md": "08e890a4af2ffe37efa5cb0840c7b610c8ddf21d56162fb9a4a2925d2c120e47",
+      "README.md": "5dde490a5401b4ee3907acee923a676c03fc595a4a19fccc54662f8a9e55b90e",
       "icon.svg": "a5c167f83d2f8d9f5d41c3772b0ced453289195d915dad2308cb32898f6068e7",
       "init.luau": "7dcbfdae19506d13925ce68eabef2eb1a49d7d878299aaa5ad3c3915733e3654",
       "locales/en.json": "e7e7ca6d14558f47f85f8d73be195aec446bf8d98c32d10936c28002b9318b70",
@@ -41,7 +41,7 @@
       "zeron.luau": "0ef4194bdf34ac0f30315e783972fdc82c05d4269f22d885e15cb59430cb2cd7"
     },
     "key": "3fYLbW8LFftJdqn5SV9DlsWcMUwWJpWrKb5CW6xHWqc",
-    "sig": "ZZlVMYuAVl1sNVkXi8slVYWCsCoz1Up6v25qyeDGUeYuq6Zq1GzEgFDs3qncls94kGdvn9cmnV8q8ro309M0CA"
+    "sig": "__YfZSQNclf1l9NrtKHEv5oXoM1ArM5bCktKiHWdgt9yZeHgIDI7GGmYswiCrtJUdXbjjgtqOWe8yadzjMBQCw"
   },
   "version": "0.2.0"
 }

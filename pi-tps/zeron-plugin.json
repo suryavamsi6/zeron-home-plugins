@@ -15,13 +15,13 @@
   ],
   "signature": {
     "files": {
-      "README.md": "e966dadcf6278aea0b78952ba6715e1d91c169fc639c520c76e875957a79033a",
+      "README.md": "cb03aae498d4d1b5ed924cdb8a45756d1cd193f26e648f2b306e1ee7d3200c1b",
       "init.luau": "bfc064b40ea8473fc01beb91c011515da47047c1bb4e26083a2ecdc051de20bb",
       "tests/test_rates.py": "e479ed6dcf3f2e5b4bc4a18c16f69400fd3a285466a2df194ea75681fbfc9a77",
       "zeron.luau": "178b79b55566c9643b26181539b8e1348482179a169da98ba384cd66f3f8a483"
     },
     "key": "3fYLbW8LFftJdqn5SV9DlsWcMUwWJpWrKb5CW6xHWqc",
-    "sig": "brnU-XsrxhAooIirA_mf4FBwfc8UoDdCqME1KePKxdATP3CAosO7K3tmbC60FFTF3LUBoEJ2p0GGqD6PDlAsBw"
+    "sig": "kQgKcb6O_t02nCe5Y79Hj9ozFVlW28J7IzrpO0ZfMbdNG2nboatIGsdRYs4IreNqWdgQqjHlfJvxxHSYDa1oDg"
   },
   "version": "0.5.0"
 }

@@ -1,5 +1,7 @@
 # Pi tokens per second
 
+![Example streaming estimate and completed token rate shown side by side](../screenshots/pi-tps.png)
+
 A chip in the composer's toolbar, beside the context ring: how fast pi's model is writing in this chat.
 
 While Pi writes, the chip shows an estimate such as `~62 tok/s`. After each assistant response, it shows the reported output tokens divided by the response duration, such as `58.3 tok/s`. Switch chats to see that chat's last completed response.

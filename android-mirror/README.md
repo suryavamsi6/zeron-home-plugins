@@ -1,5 +1,7 @@
 # Android Mirror
 
+![Android app drawer in Zeron’s side panel with navigation and text controls](../screenshots/android-mirror.png)
+
 A live Android emulator (or phone) display in Zeron's side panel, with input
 injection — and agent tools so your coding agents can live-test Android apps
 while you watch.

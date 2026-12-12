@@ -9,13 +9,13 @@
   ],
   "signature": {
     "files": {
-      "README.md": "309f28ddd1b6997853af6f57257cd55aedab85e1d06df2b3b6d5647f57d98408",
+      "README.md": "9a054c1642fc3308d9a68f38014dd91d9055050020960f29e3a378a4dbc83db2",
       "init.luau": "fb18654d787e82b6193b2dd7c35f10538c783bf229318f1308140af2d80c6e63",
       "locales/en.json": "16543faba9e1f9fb837d83d6aa9459508f7795e288eca4bc7dd94ae3aed786f1",
       "zeron.luau": "0ef4194bdf34ac0f30315e783972fdc82c05d4269f22d885e15cb59430cb2cd7"
     },
     "key": "3fYLbW8LFftJdqn5SV9DlsWcMUwWJpWrKb5CW6xHWqc",
-    "sig": "KMdPWu0p9KtmHxygg5snPxykxCkB6lz4bVEVZg0pgTyeyunrCbBCNLjgQ5OTRNwdw_zWif4WUalDnreDbhOrDA"
+    "sig": "j5Z3IWBhDq4zQ0RFtKEWBI0Sm5IepY81nGLpNRzpMrsrFMEiw3M0amAmBZ-3L65FHuR3RcJQiDa13HCD025UCw"
   },
   "version": "0.2.0"
 }
