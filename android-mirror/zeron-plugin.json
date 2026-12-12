@@ -1,0 +1,218 @@
+{
+  "commands": [
+    "adb"
+  ],
+  "description": "Live Android emulator display in Zeron's side panel: mirror the screen over adb, tap/swipe/type input, and agent tools for live testing apps.",
+  "entry": "init.luau",
+  "icon": "icon.svg",
+  "id": "android-mirror",
+  "name": "Android Mirror",
+  "permissions": [
+    "ui.add",
+    "panel.tabs",
+    "commands",
+    "tools",
+    "sessions.read",
+    "files.read"
+  ],
+  "settings": [
+    {
+      "default": 500,
+      "description": "How often the mirror grabs a new frame, in milliseconds. Frames take as long as adb takes (about 250 ms), so below that this only changes the idle gap between captures.",
+      "id": "interval",
+      "kind": "number",
+      "label": "Frame interval",
+      "max": 3000,
+      "min": 150,
+      "section": "Mirror",
+      "step": 50,
+      "unit": "ms"
+    }
+  ],
+  "signature": {
+    "files": {
+      "README.md": "76d0818248400c0426e038fd12f97db6d6b77fe2484b82aa63330b42b63c63fd",
+      "icon.svg": "ad4345f9f70e39cab875d5703a69993a00b621d26108ecfeeaee88807a27063a",
+      "init.luau": "e8578cc6ce27c63280cc15df6bd91a4902e358d6f6c20e9896a0484dd5bc4df3",
+      "zeron.luau": "a5f50d8840907893142590b024a095b0f39d1d28aaa06589708f73f8ac01c98d"
+    },
+    "key": "3fYLbW8LFftJdqn5SV9DlsWcMUwWJpWrKb5CW6xHWqc",
+    "sig": "fQZGStKrLBXTH2AJb0Hc6ezUcOfC53_yqsZEfpOAqluQdRYH2L5WFjkd4tYdCrQ4XJx3TNGIOtOycE95hWsPAw"
+  },
+  "tools": [
+    {
+      "description": "List the Android devices and emulators adb can see, with each one's serial and state (device = ready, unauthorized, offline).",
+      "input": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "android_devices"
+    },
+    {
+      "description": "Capture the Android device's screen to a PNG file and return its path, so you can look at what is on the screen right now. Coordinates in the other android tools are in the device screen's pixels, origin top-left. Use this before and after input actions to verify what the app under test is doing.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "adb serial of the device; omit for the mirror's selected or first ready device",
+            "type": "string"
+          },
+          "path": {
+            "description": "absolute Windows path ending in .png; omit to write .android-mirror.png in your working folder",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "android_capture"
+    },
+    {
+      "description": "Tap the Android screen at device pixel coordinates (origin top-left). Capture the screen first to see where things are.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "adb serial; omit for the default device",
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "name": "android_tap"
+    },
+    {
+      "description": "Swipe or drag on the Android screen between two device pixel coordinates over a duration in milliseconds. A swipe with the same start and end is a long press.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "adb serial; omit for the default device",
+            "type": "string"
+          },
+          "duration": {
+            "description": "milliseconds, default 300",
+            "type": "number"
+          },
+          "x1": {
+            "type": "number"
+          },
+          "x2": {
+            "type": "number"
+          },
+          "y1": {
+            "type": "number"
+          },
+          "y2": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x1",
+          "y1",
+          "x2",
+          "y2"
+        ],
+        "type": "object"
+      },
+      "name": "android_swipe"
+    },
+    {
+      "description": "Send a key event to the Android device: a keyevent number, or one of back, home, recents, power, volup, voldown, enter, del.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "adb serial; omit for the default device",
+            "type": "string"
+          },
+          "key": {
+            "description": "keyevent number or one of back/home/recents/power/volup/voldown/enter/del"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "android_key"
+    },
+    {
+      "description": "Type text into the focused Android field, as the keyboard would. Printable ASCII only; literal %s is unsupported.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "adb serial; omit for the default device",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "name": "android_text"
+    },
+    {
+      "description": "Install (or reinstall, replacing) an APK file on the Android device. The path is on this computer.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "apk": {
+            "description": "path to the .apk file on this computer",
+            "type": "string"
+          },
+          "device": {
+            "description": "adb serial; omit for the default device",
+            "type": "string"
+          }
+        },
+        "required": [
+          "apk"
+        ],
+        "type": "object"
+      },
+      "name": "android_install"
+    },
+    {
+      "description": "Launch an installed Android app by its package name (e.g. com.example.app), optionally with a specific activity.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "description": "fully qualified activity, e.g. .MainActivity; omit to launch the main launcher activity",
+            "type": "string"
+          },
+          "device": {
+            "description": "adb serial; omit for the default device",
+            "type": "string"
+          },
+          "package": {
+            "description": "the app's package name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "package"
+        ],
+        "type": "object"
+      },
+      "name": "android_launch"
+    }
+  ],
+  "version": "0.2.0"
+}
