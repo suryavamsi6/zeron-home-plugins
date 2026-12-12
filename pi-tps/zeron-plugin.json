@@ -1,17 +1,27 @@
 {
-  "id": "pi-tps",
-  "name": "Pi tokens per second",
-  "version": "0.4.0",
-  "entry": "init.luau",
-  "permissions": [
-    "ui.add",
-    "sessions.read",
-    "commands"
-  ],
   "commands": [
     "find",
     "tail",
     "jq"
   ],
-  "description": "How fast pi's model is writing in this chat: live while it streams, then pi's own figure for the reply, beside the context ring."
+  "description": "How fast pi's model is writing in this chat: live while it streams, then pi's own figure for the reply, beside the context ring.",
+  "entry": "init.luau",
+  "id": "pi-tps",
+  "name": "Pi tokens per second",
+  "permissions": [
+    "ui.add",
+    "sessions.read",
+    "commands"
+  ],
+  "signature": {
+    "files": {
+      "README.md": "e966dadcf6278aea0b78952ba6715e1d91c169fc639c520c76e875957a79033a",
+      "init.luau": "bfc064b40ea8473fc01beb91c011515da47047c1bb4e26083a2ecdc051de20bb",
+      "tests/test_rates.py": "e479ed6dcf3f2e5b4bc4a18c16f69400fd3a285466a2df194ea75681fbfc9a77",
+      "zeron.luau": "178b79b55566c9643b26181539b8e1348482179a169da98ba384cd66f3f8a483"
+    },
+    "key": "3fYLbW8LFftJdqn5SV9DlsWcMUwWJpWrKb5CW6xHWqc",
+    "sig": "brnU-XsrxhAooIirA_mf4FBwfc8UoDdCqME1KePKxdATP3CAosO7K3tmbC60FFTF3LUBoEJ2p0GGqD6PDlAsBw"
+  },
+  "version": "0.5.0"
 }

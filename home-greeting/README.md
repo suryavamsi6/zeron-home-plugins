@@ -1,7 +1,5 @@
 # Home greeting
 
-A Zeron plugin. `init.luau` is its code, `zeron-plugin.json` its manifest (permissions, what it may change, its tools) and `zeron.luau` Zeron's helpers. Zeron re-signs and reloads it each time you save.
+Shows a time-of-day greeting above the new-chat composer. Uses the first word of your profile name, falls back to your username, and omits the name if neither is available. The greeting updates every 30 seconds and never intercepts pointer input.
 
-How to write one: /Users/suryavamsi/.zeron/docs/plugins.md
-
-Check your work with the `plugin_status` tool (`snapshot: true` for a picture of where it shows), and `describe_elements` for where it can go.
+Requires profile read access. No commands or network requests.

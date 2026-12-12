@@ -67,31 +67,45 @@ local function strip(): Node
 		local p = pick:peek()
 		return if p and p.id then zeron.context_of("project", p.id) else nil
 	end
+	local generation = 0
+	local pending: string? = nil
 	local function load()
 		local r = route()
-		if r and r.name ~= "home" then
+		if show:peek() == false or not r or r.name ~= "home" then
+			generation += 1
+			pending = nil
 			data:set({ total = 0, days = {} })
 			return
 		end
 		local p = project()
 		local cwd = p and (p.path or p.folder)
 		if type(cwd) ~= "string" or cwd == "" then
+			generation += 1
+			pending = nil
 			data:set({ total = 0, days = {} })
 			return
 		end
+		local request = `{p.device}|{cwd}|{all:peek()}`
+		if pending == request then return end
+		pending = request
+		generation += 1
+		local ticket = generation
 		zeron.service(p.device):call(
 			"days",
 			{ cwd = cwd, all = all:peek() == true },
 			{ timeout = 60 }
 		):after(function(res: any)
+			if ticket ~= generation then return end
+			pending = nil
 			data:set(if res and res.days then res else { total = 0, days = {} })
 		end, function()
+			if ticket ~= generation then return end
+			pending = nil
 			-- No checkout here, the service off or unallowed, the device
 			-- away: nothing to show.
 			data:set({ total = 0, days = {} })
 		end)
 	end
-	load()
 	ui.every(30000, load)
 	-- Another project picked in the composer, or the page changed under
 	-- it (a chat just sent: its year, not the last's — and the strip
@@ -100,36 +114,36 @@ local function strip(): Node
 	ui.effect(function()
 		local r = route()
 		local p = pick:get()
-		local key = `{r and r.name}|{p and p.id}`
+		local key = `{r and r.name}|{p and p.id}|{show:get()}|{all:get()}`
 		if key ~= was then
 			was = key
+			hovered:set(nil)
+			data:set({ total = 0, days = {} })
 			load()
 		end
 	end)
-	zeron.on_setting(function(id: string)
-		if id == "all_branches" then
-			load()
-		end
-	end)
-
 	-- The weeks that fit, ending in this one's: each its Sunday noon.
 	local laid = ui.computed(function()
 		local d = data:get()
 		local weeks = math.min(53, math.floor(math.max(0, grid_w:get() - GUTTER) / PITCH))
-		local max = 0
-		for _, n in d.days do
-			max = math.max(max, n)
-		end
+		local max, visible = 0, 0
 		local t = today()
 		local now = os.date("*t", t)
 		local sun = t - ((now.wday - 1) * 86400)
+		local first = sun - math.max(0, weeks - 1) * 7 * 86400
+		for day = first, t, 86400 do
+			local n = d.days[os.date("%Y-%m-%d", day)] or 0
+			max = math.max(max, n)
+			visible += n
+		end
 		return {
 			total = d.total or 0,
+			visible = visible,
 			days = d.days,
 			max = max,
 			weeks = math.max(0, weeks),
 			today = t,
-			first = sun - math.max(0, weeks - 1) * 7 * 86400,
+			first = first,
 		}
 	end)
 	-- A hit square per shown day, for its tooltip.
@@ -181,14 +195,18 @@ local function strip(): Node
 			items = "center",
 			ui.text {
 				function(): string
-					return commas(laid:get().total)
+					return commas(laid:get().visible)
 				end,
 				text_size = "$font.size.sm",
 				weight = "$font.weight.semibold",
 				color = "$text.primary",
 			},
 			ui.text {
-				" commits in the last year",
+				function(): string
+					local l = laid:get()
+					local unit = if l.visible == 1 then "commit" else "commits"
+					return if grid_w:get() < 340 then ` {unit}` else ` {unit} since {os.date("%b %d", l.first)}`
+				end,
 				text_size = "$font.size.sm",
 				color = "$text.secondary",
 			},
@@ -217,10 +235,11 @@ local function strip(): Node
 					end
 					local faint = "$text.tertiary"
 					-- The months, over the week each starts in.
-					local was_m = nil
+					local was_m, next_label = nil, 0
 					for ci = 0, l.weeks - 1 do
 						local m = os.date("%b", l.first + ci * 7 * 86400)
-						if m ~= was_m then
+						if m ~= was_m and ci >= next_label and GUTTER + ci * PITCH + 22 <= w then
+							next_label = ci + 2
 							c:text(m, GUTTER + ci * PITCH, 0, { size = 9, color = faint, baseline = "top" })
 							was_m = m
 						end
@@ -264,12 +283,12 @@ local function strip(): Node
 					end,
 					tooltip = Tooltip { function(): string
 						local when = `{os.date("%a, %b", cell.t)} {tonumber(os.date("%d", cell.t))}, {os.date("%Y", cell.t)}`
-						return if cell.n > 0 then `{cell.n} commits on {when}` else `No commits on {when}`
+						return if cell.n == 1 then `1 commit on {when}` elseif cell.n > 0 then `{cell.n} commits on {when}` else `No commits on {when}`
 					end },
 				}
 			end, {
 				key = function(cell: any): string
-					return cell.key
+					return `{cell.key}:{cell.x}:{cell.n}`
 				end,
 			}),
 		},

@@ -41,7 +41,7 @@ It reads; it never writes.
 
 ## Build
 
-`init.luau` is the plugin, `zeron.luau` Zeron's helpers, `zeron-plugin.json` its manifest. Save files in the installed plugin folder and Zeron re-signs and reloads them. Plugin authoring documentation is at `/home/surya/.zeron/docs/plugins.md`.
+`init.luau` is the plugin, `zeron.luau` Zeron's helpers, `zeron-plugin.json` its manifest. Save files in the installed plugin folder and Zeron re-signs and reloads them. Requires a Unix-like environment with GNU find, tail and jq. If Pi creates its session file after the journal, discovery retries without losing live samples.
 
 ## Tests
 
@@ -51,4 +51,4 @@ Run the production rate logic with mocked Zeron I/O in the official Luau CLI. Py
 python3 pi-tps/tests/test_rates.py /path/to/luau
 ```
 
-The regressions cover calibration, escaped and Unicode text, response boundaries, partial reads, stale callbacks, completed-rate arithmetic, and live estimate expiry.
+The regressions cover calibration, escaped and Unicode text, response boundaries, partial reads, stale callbacks, completed-rate arithmetic, late session discovery, and live estimate expiry.

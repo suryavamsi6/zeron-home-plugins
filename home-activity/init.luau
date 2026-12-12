@@ -30,7 +30,8 @@ local function event_row(e: any): any?
 	local action = payload.action
 	local detail, icon = "GitHub activity", "global"
 	if kind == "PushEvent" then
-		detail, icon = "Pushed commits", "git-branch"
+		local branch = if type(payload.ref) == "string" then string.match(payload.ref, "^refs/heads/(.+)$") else nil
+		detail, icon = if branch then `Pushed to {branch}` else "Pushed commits", "git-branch"
 	elseif kind == "PullRequestEvent" then
 		local pr = if type(payload.pull_request) == "table" then payload.pull_request else {}
 		local verb = if pr.merged == true then "Merged" elseif action == "opened" then "Opened" elseif action == "closed" then "Closed" elseif action == "reopened" then "Reopened" else "Updated"
@@ -57,10 +58,17 @@ local function event_row(e: any): any?
 	elseif kind == "MemberEvent" then
 		detail, icon = "Updated repository access", "access-supervised"
 	end
-	local item = payload.pull_request or payload.issue or payload.release or payload.comment
+	local item = payload.comment or payload.pull_request or payload.issue or payload.release
+	local number = payload.number or (type(item) == "table" and item.number)
+	if type(number) == "number" then detail ..= ` #{number}` end
 	local url = if type(item) == "table" then item.html_url else nil
 	if type(url) ~= "string" or not string.match(url, "^https://github%.com/[^%s]+$") then
 		url = `https://github.com/{repo}`
+		if kind == "PushEvent" and type(payload.head) == "string" and string.match(payload.head, "^%x+$") then
+			url ..= "/commit/" .. payload.head
+		elseif kind == "PullRequestEvent" and type(number) == "number" then
+			url ..= `/pull/{number}`
+		end
 	end
 	return { id = tostring(e.id or `{kind}:{repo}:{e.created_at}`), title = detail, sub = repo, icon = icon, at = event_time(e.created_at), url = url }
 end
@@ -72,11 +80,12 @@ local function chat_rows(): { any }
 		if type(s) ~= "table" or s.archived == true then continue end
 		local at = s.updated or s.created
 		if type(at) ~= "number" then at = 0 end
+		if at >= 1e12 then at = at / 1000 end
 		local project = if type(s.project) == "string" then projects[s.project] else s.project
 		local name = if type(project) == "table" then text_or(project.name, "Zeron") else "Zeron"
 		local status = s.status
-		local label = if status == "working" or status == "connecting" then "Working" elseif status == "input" or status == "approval" or status == "awaitingInput" then "Needs input" elseif status == "failed" or status == "errored" then "Failed" elseif status == "done" or status == "completed" then "Completed" else "Recent chat"
-		table.insert(rows, { id = id, title = text_or(s.title, "Untitled chat"), sub = `{name} · {label}`, icon = "chat-round-line", at = at, session = id })
+		local label = if status == "waiting" then "Waiting" elseif status == "working" or status == "connecting" then "Working" elseif status == "input" or status == "approval" or status == "awaitingInput" then "Needs input" elseif status == "failed" or status == "errored" then "Failed" elseif status == "done" or status == "completed" then "Completed" else "Recent chat"
+		table.insert(rows, { id = id, title = text_or(s.title, "Untitled chat"), sub = `{name} · {label}`, icon = "chat-round-line", attention = label == "Needs input" or label == "Failed", at = at, session = id })
 	end
 	table.sort(rows, function(a, b)
 		if a.at == b.at then return a.id < b.id end
@@ -95,7 +104,7 @@ local function row(item: any, now: any): Node
 			if item.session then zeron.open({ session = item.session })
 			elseif item.url then zeron.open_url(item.url) end
 		end,
-		ui.div { color = "$text.tertiary", shrink = 0, Icon { name = item.icon, size = 15 } },
+		ui.div { color = if item.attention then "$accent" else "$text.tertiary", shrink = 0, Icon { name = item.icon, size = 15 } },
 		ui.column {
 			grow = 1, min_w = 0, gap = 1,
 			ui.text { item.title, literal = true, w_full = true, truncate = true, text_size = "$font.size.sm", weight = "$font.weight.medium", color = "$text.primary" },
@@ -116,6 +125,7 @@ local function Activity(): Node
 	local state = ui.use_state("loading")
 	local now = ui.use_state(os.time())
 	local busy, last_attempt = false, 0
+	local account: string? = nil
 
 	local function fail()
 		busy = false
@@ -129,7 +139,8 @@ local function Activity(): Node
 		state:set("loading")
 		zeron.run("gh", { "api", "user", "--jq", ".login" }, { timeout = 20, env = { GH_PROMPT_DISABLED = "1" } }):after(function(result: any)
 			local login = if type(result) == "table" and result.status == 0 and type(result.stdout) == "string" then string.match(result.stdout, "^%s*([%w%-]+)%s*$") else nil
-			if not login then fail(); return end
+			if not login then github:set({}); fail(); return end
+			if login ~= account then github:set({}); account = login end
 			zeron.run("gh", { "api", `users/{login}/events?per_page=30` }, { timeout = 20, env = { GH_PROMPT_DISABLED = "1" } }):after(function(answer: any)
 				if type(answer) ~= "table" or answer.status ~= 0 or type(answer.stdout) ~= "string" then fail(); return end
 				local ok, events = pcall(ui.json.decode, answer.stdout)
@@ -183,7 +194,7 @@ local function Activity(): Node
 					ui.column {
 						grow = 1, basis = 0, min_w = 0,
 						ui.text { "ZERON", px = "$space.2", py = "$space.1", text_size = "$font.size.xs", weight = "$font.weight.semibold", color = "$text.tertiary" },
-						ui.each(chats, function(item: any): Node return row(item, now) end, { key = function(item: any): string return item.id end, w_full = true }),
+						ui.each(chats, function(item: any): Node return row(item, now) end, { key = function(item: any): string return `{item.id}:{item.at}:{item.title}:{item.sub}` end, w_full = true }),
 						ui.show(function(): boolean return #chats:get() == 0 end, empty(function(): string return "No recent chats yet." end)),
 					},
 					ui.column {
@@ -193,6 +204,7 @@ local function Activity(): Node
 						ui.show(function(): boolean return state:get() ~= "ready" or #github:get() == 0 end, empty(function(): string
 							local s = state:get()
 							if s == "loading" then return "Loading GitHub activity…" end
+							if s == "error" and #github:get() > 0 then return "Showing saved activity. Refresh to retry." end
 							if s == "error" then return "GitHub unavailable. Check gh sign-in and refresh." end
 							return "No recent GitHub activity."
 						end)),

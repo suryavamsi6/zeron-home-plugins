@@ -87,38 +87,37 @@ local function git(cwd: string, args: { string }, opts: any?): string
 	return r.stdout
 end
 
--- The folders git may work in: this device's chats' and projects'
--- (`zeron.folders`), asked again when one isn't among those last heard.
-local folders: { string } = {}
-local function among(cwd: string): boolean
-	for _, f in folders do
-		local root = if string.sub(f, -1) == "/" then string.sub(f, 1, -2) else f
-		if cwd == root or string.sub(cwd, 1, #root + 1) == root .. "/" then
-			return true
-		end
+-- Compare normalized absolute paths against the current project/chat roots.
+-- Reject relative paths, UNC/device namespaces and traversal before git -C.
+local function normalized(path: any): string?
+	if type(path) ~= "string" or string.find(path, "%z") then return nil end
+	local drive = string.match(path, "^%a:[/\\]")
+	if drive then
+		path = string.gsub(path, "\\", "/")
+		path = string.upper(string.sub(path, 1, 1)) .. string.sub(path, 2)
+		if string.find(path, ":", 3, true) then return nil end
+	elseif string.sub(path, 1, 1) ~= "/" or string.find(path, "\\", 1, true) then
+		return nil
 	end
-	return false
+	if string.find(path, "//", 1, true) then return nil end
+	for part in string.gmatch(path, "[^/]+") do
+		if part == "." or part == ".." or (drive and string.match(part, "[. ]$")) then return nil end
+	end
+	if path == "/" or string.match(path, "^%a:/$") then return path end
+	return (string.gsub(path, "/$", ""))
 end
 
--- A checkout of this device's: a whole path, plainly written, in a
--- chat's folder or a project's. Never anywhere a caller names.
-local function check_cwd(cwd: any): string
-	if type(cwd) ~= "string" or cwd == "" or string.sub(cwd, 1, 1) ~= "/" then
-		error("no_checkout: This chat has no folder to look in", 0)
-	end
-	for part in string.gmatch(cwd, "[^/]+") do
-		if part == "." or part == ".." then
-			error("no_checkout: This chat has no folder to look in", 0)
+local function check_cwd(value: any): string
+	local cwd = normalized(value)
+	if not cwd then error("no_checkout: Expected an absolute checkout path", 0) end
+	for _, folder in zeron.folders():await() or {} do
+		local root = normalized(folder)
+		if root then
+			local prefix = if string.sub(root, -1) == "/" then root else root .. "/"
+			if cwd == root or string.sub(cwd, 1, #prefix) == prefix then return cwd end
 		end
 	end
-	cwd = if #cwd > 1 and string.sub(cwd, -1) == "/" then string.sub(cwd, 1, -2) else cwd
-	if not among(cwd) then
-		folders = zeron.folders():await() or {}
-	end
-	if not among(cwd) then
-		error("not_a_checkout: That folder isn't one of this device's chats or projects", 0)
-	end
-	return cwd
+	error("not_a_checkout: That folder isn't one of this device's chats or projects", 0)
 end
 
 -- -- days ------------------------------------------------------------------
@@ -129,7 +128,7 @@ end
 local function days(args: any): any
 	local cwd = check_cwd(args.cwd)
 	local head = run(cwd, { "rev-parse", "-q", "--verify", "HEAD" })
-	if head.status ~= 0 then
+	if head.status ~= 0 and not args.all then
 		return { total = 0, days = {} }
 	end
 	local cmd = {

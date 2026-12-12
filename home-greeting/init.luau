@@ -21,11 +21,14 @@ local function first_name(profile: any): string?
 	if type(profile) ~= "table" then
 		return nil
 	end
-	local name = profile.name or profile.username
-	if type(name) ~= "string" or name == "" then
-		return nil
+	for _, key in { "name", "username" } do
+		local value = profile[key]
+		if type(value) == "string" then
+			local word = string.match(value, "%S+")
+			if word then return word end
+		end
 	end
-	return (string.match(name, "^%S+"))
+	return nil
 end
 
 local function Greeting(): Node
@@ -42,18 +45,22 @@ local function Greeting(): Node
 	end)
 	return ui.column {
 		id = "home-greeting",
+		w_full = true, min_w = 0, px = "$space.3",
+		pointer_events = "none",
 		items = "center",
 		gap = "$space.1",
 		ui.text {
 			function(): string
 				return line:get()
 			end,
+			literal = true, max_w = "100%", truncate = true, align = "center",
 			text_size = "$font.size.xxl",
 			weight = "$font.weight.semibold",
 			color = "$text.primary",
 		},
 		ui.text {
 			"What are we building today?",
+			max_w = "100%", truncate = true, align = "center",
 			text_size = "$font.size.md",
 			color = "$text.tertiary",
 		},
@@ -73,6 +80,7 @@ zeron.place {
 			left = 0,
 			right = 0,
 			top = "33%",
+			pointer_events = "none",
 			items = "center",
 			ui.show(function(): boolean
 				local r = route()

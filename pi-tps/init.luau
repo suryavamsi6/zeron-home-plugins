@@ -27,6 +27,8 @@ local W = {
 	chat = nil :: string?,
 	journal = nil :: string?,
 	file = nil :: string?,
+	sessionId = nil :: string?,
+	retryAt = 0,
 	rate = nil :: number?, -- pi's own figure for the last finished reply
 	live = nil :: number?, -- the estimate while it writes
 	liveAt = 0,
@@ -65,6 +67,7 @@ local function reset(chat: string?)
 	W.chat = chat
 	W.journal = nil
 	W.file = nil
+	W.sessionId, W.retryAt = nil, 0
 	W.rate = nil
 	W.live = nil
 	W.off = nil
@@ -117,6 +120,23 @@ end
 
 -- Publish the journal only after its starting offset is known. Every async
 -- callback belongs to the chat generation that started the lookup.
+-- The journal may be created before Pi writes its session file. Retry
+-- just that lookup without resetting the live byte offset or calibration.
+local function retry_file()
+	if W.busy.journal or not W.sessionId or ui.now() < W.retryAt then return end
+	local generation, busy = W.generation, W.busy
+	W.retryAt = ui.now() + 10000
+	busy.journal = true
+	zeron.run("find", { ".pi/agent/sessions", "-name", `*{W.sessionId}.jsonl`, "-print", "-quit" }):after(function(f: any)
+		busy.journal = false
+		if generation ~= W.generation or f.status ~= 0 then return end
+		W.file = trim(tostring(f.stdout))
+		if W.file then read_rate() end
+	end, function()
+		busy.journal = false
+	end)
+end
+
 local function find_session(chat: string)
 	if W.busy.journal then
 		return
@@ -134,7 +154,7 @@ local function find_session(chat: string)
 			if generation ~= W.generation then return end
 			local harness, sid = nil, nil
 			for line in string.gmatch(tostring(h.stdout), "[^\n]+") do
-				harness, sid = string.match(line, "^(%S+) (%S+)$")
+				harness, sid = string.match(line, "^(%S+) (%S+)%s*$")
 			end
 			if h.status ~= 0 or harness ~= "pi" or sid == nil then failed(); return end
 			zeron.run("find", { ".pi/agent/sessions", "-name", `*{sid}.jsonl`, "-print", "-quit" }):after(function(f: any)
@@ -146,6 +166,7 @@ local function find_session(chat: string)
 					local size = tonumber(string.match(tostring(s.stdout), "^%s*(%d+)"))
 					if size == nil then return end
 					W.journal, W.file, W.off = path, file, size + 1
+					W.sessionId = sid
 					W.complete = false
 					read_rate()
 				end, failed)
@@ -315,6 +336,7 @@ zeron.place {
 				return
 			end
 			if W.file == nil then
+				retry_file()
 				return
 			end
 			read_rate()
@@ -335,6 +357,10 @@ zeron.place {
 
 		-- The journal, often while it's growing: this is the live figure and
 		-- nothing else.
+		ui.effect(function()
+			local id = chat:get()
+			if W.chat ~= id then refresh() end
+		end)
 		ui.every(LIVE_MS, sample_live)
 		-- The exact figure now and then, for a chat switched to or a reply
 		-- already on disk.
@@ -360,7 +386,10 @@ zeron.place {
 				return label:get() == ""
 			end,
 			text_size = "$font.size.xs",
-			color = "$text.tertiary",
+			color = function(): string
+				tick:get()
+				return if W.live ~= nil then "$accent" else "$text.tertiary"
+			end,
 		}
 	end,
 }

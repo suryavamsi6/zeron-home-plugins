@@ -5,11 +5,12 @@ Usage: python3 pi-tps/tests/test_rates.py /path/to/luau
 No runtime dependency is added to the plugin. JSON fixtures are decoded by
 Python, then supplied at the ui.json.decode boundary used by the host.
 """
+
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 
 def lua(value):
@@ -213,6 +214,24 @@ test("discovery publishes journal only after offset, rejects old callbacks", fun
     assert(W.rate == 60)
 end)
 
+test("late Pi session file preserves the live offset and retries with backoff", function()
+    find_session("test")
+    settle("journal\n")
+    settle(LOOKUP)
+    settle("")
+    settle("42")
+    assert(W.file == nil and W.off == 43)
+    retry_file()
+    settle("")
+    retry_file()
+    assert(#pending == 0)
+    now = 10000
+    retry_file()
+    settle("file\r\n")
+    settle(RESPONSE)
+    assert(W.rate == 60 and W.off == 43 and W.file == "file")
+end)
+
 test("late nested discovery and failure release only original locks", function()
     find_session("A")
     settle("A-journal\n")
@@ -257,10 +276,10 @@ for key, value in {"ESCAPED": escaped, "UNRELATED": unrelated, "RESPONSE": respo
                    "A": a, "B": b, "C": c}.items():
     prelude += f"\nlocal {key} = {lua(value)}\n"
 
-source = (Path(__file__).resolve().parents[1] / "init.luau").read_text()
+source = (Path(__file__).resolve().parents[1] / "init.luau").read_text(encoding="utf-8")
 source = source.replace('local zeron = require("./zeron")("pi-tps")', 'local zeron = mock', 1)
 with tempfile.TemporaryDirectory(prefix="pi-tps-tests-") as directory:
     script = Path(directory) / "rates.luau"
-    script.write_text(prelude + source + "\n" + checks)
+    script.write_text(prelude + source + "\n" + checks, encoding="utf-8")
     result = subprocess.run([sys.argv[1] if len(sys.argv) > 1 else "luau", str(script)])
     sys.exit(result.returncode)
