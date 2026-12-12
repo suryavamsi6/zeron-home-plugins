@@ -1,8 +1,6 @@
 # Zeron home plugins
 
-Five signed plugins for Zeron:
-
-![The three plugins on a new chat: a greeting, a commit graph under the composer, and recent Zeron and GitHub activity](screenshot.png)
+Five signed plugins for Zeron. [Screenshots](#screenshots) · [Installation](#install)
 
 | Plugin | What it shows |
 | --- | --- |
@@ -11,6 +9,32 @@ Five signed plugins for Zeron:
 | [Home greeting](home-greeting/) | A greeting that follows the time of day and your profile name. |
 | [Commit graph](commit-graph/) | A calendar of commits in the selected project's checkout. |
 | [Pi tokens per second](pi-tps/) | An estimated live token rate in accent color and the measured rate after a reply finishes. |
+
+## Screenshots
+
+The four widgets below are rendered in Zeron with sample data. The two Pi rates show successive states side by side. Android Mirror shows a running emulator.
+
+### [Home greeting](home-greeting/)
+
+![An evening greeting addressed to Alex above the new-chat prompt](screenshots/home-greeting.png)
+
+### [Commit graph](commit-graph/)
+
+![Calendar with 693 commits, month labels and an intensity legend](screenshots/commit-graph.png)
+
+### [Home activity](home-activity/)
+
+![Recent chats with status indicators alongside GitHub pushes, issues, pull requests and releases](screenshots/home-activity.png)
+
+### [Pi tokens per second](pi-tps/)
+
+![Live estimate of about 96 tokens per second and completed rate of 82.7 tokens per second](screenshots/pi-tps.png)
+
+### [Android Mirror](android-mirror/)
+
+![Android app drawer in the Zeron side panel with pause, navigation and text controls](screenshots/android-mirror.png)
+
+[View the original home screen with three plugins together](screenshot.png)
 
 ## Install
 
