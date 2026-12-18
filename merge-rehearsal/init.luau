@@ -9,7 +9,7 @@ local files = {
 }
 local ink = {
 	text = "$text.primary",
-	muted = "$zeron.solid.secondary",
+	muted = "$text.secondary",
 	warning = "$zeron.tone.warning.ink",
 	success = "$zeron.tone.success.ink",
 	merged = "$zeron.pr.merged",
