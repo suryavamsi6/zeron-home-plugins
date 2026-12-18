@@ -1,12 +1,28 @@
-local placement
+local placement, prPlacement
+local activeBranch, activeSession, activePage
+local opened = {}
 local appReduced, systemReduced = false, false
 local timelines, effects, disposes = {}, {}, {}
 function require(name)
 	if name == "./zeron" then
 		return function(id)
 			assert(id == "merge-rehearsal")
-			return { place = function(spec) assert(not placement); placement = spec end }
+			return {
+				place = function(spec)
+					if spec.at == "slot:git.branch" then assert(not prPlacement); prPlacement = spec
+					else assert(not placement); placement = spec end
+				end,
+				live = function(key)
+					assert(key == "git_branch" or key == "session")
+					return if key == "git_branch" then function() return activeBranch end else function() return activeSession end
+				end,
+				open_url = function(url) table.insert(opened, url) end,
+			}
 		end
+	elseif name == "./pull_request" then
+		return loadReview()
+	elseif name == "@ds/dialog" then
+		return { Dialog = function(props) props.kind = "dialog"; return props end }
 	elseif name == "@ds/motion" then
 		local function reduced() return appReduced or systemReduced end
 		return { reduced = reduced, reduced_now = reduced }
@@ -26,6 +42,7 @@ local function node(kind)
 end
 ui = {
 	use_state = state, ref = function() return {} end,
+	shared = function(key) assert(key == "zeron.page_session"); return { get = function() return activePage end } end,
 	column = node("column"), row = node("row"), div = node("div"), text = node("text"),
 	show = function(test, child) return { kind = "conditional", test = test, child } end,
 	effect = function(fn) table.insert(effects, fn); fn() end,
@@ -192,3 +209,97 @@ untilAt(fifth, 9999)
 assert(fifth.reverted and has(card, "Preparing"), "unmounted callbacks must be inert")
 assert(has(unrelated, "Sample PR"))
 print("PASS: exact marker, independent cards, vertical history, deterministic and accessible decode, semantic theme repaint, app/OS reduced motion, replay, reset and cleanup")
+
+assert(prPlacement.at == "slot:git.branch", "the stock composer does not expose verified branch evidence")
+local before = #effects
+local review = prPlacement.after()
+assert(#effects == before + 1)
+local refresh = effects[#effects]
+local dialog = assert(find(review, function(n) return n.kind == "dialog" end))
+local function stockButton()
+	return find(review, function(n) return n.kind == "button" and n.id == "merge-rehearsal-create-pr" end)
+end
+local feature = {
+	session = "chat-1", device = "device-1", cwd = "/fixture/repo",
+	branch = "feature/readme", upstream = "origin/feature/readme", base = "origin/main", remote = "origin",
+	remote_url = "https://github.com/sample/test-repo.git", pushed = true,
+	ahead = 0, behind = 0, base_ahead = 3, head = string.rep("a", 40),
+}
+local function loadBranch(overrides)
+	activeBranch = table.clone(feature)
+	for key, value in pairs(overrides or {}) do activeBranch[key] = value end
+	refresh()
+end
+assert(not stockButton() and not dialog.open:peek() and #opened == 0)
+activeSession, activePage = { id = "chat-1" }, "chat-1"
+for _, values in ipairs({
+	{ base_ahead = 0 }, { base_ahead = -1 }, { base_ahead = 1.25 },
+	{ base_ahead = math.huge }, { base_ahead = "1" }, { base_ahead = false }, { pushed = false },
+	{ ahead = 1 }, { behind = 1 }, { ahead = false },
+	{ upstream = false }, { upstream = "fork/feature/readme" }, { upstream = "origin/other" },
+	{ branch = false }, { branch = "" }, { branch = "(detached)", upstream = false },
+	{ branch = "main", upstream = "origin/main" },
+	{ base = false }, { base = "main" }, { base = "upstream/main" },
+	{ base = "origin/../main" }, { base = "origin/main?expand=1" },
+	{ head = "" }, { head = "initial" }, { head = string.rep("g", 40) },
+	{ device = false }, { cwd = false }, { session = "chat-other" },
+	{ remote_url = "https://github.com.evil.example/sample/repo" },
+	{ remote_url = "https://github.com@evil.example/sample/repo" },
+	{ remote_url = "https://github.com/sample/../" },
+	{ remote_url = "ssh://git@github.com:2222/sample/repo" },
+	{ remote_url = "https://github.com/sample/repo?token=fixture" },
+	{ remote_url = "git@example.com:sample/repo" },
+	{ branch = "feature/new\nline", upstream = "origin/feature/new\nline" },
+	{ branch = "feature/side..ways", upstream = "origin/feature/side..ways" },
+	{ branch = "feature/bad\\path", upstream = "origin/feature/bad\\path" },
+	{ branch = "feature/hidden/.secret", upstream = "origin/feature/hidden/.secret" },
+}) do
+	loadBranch(values)
+	assert(not stockButton(), "ineligible Git snapshot exposed the action")
+end
+loadBranch()
+assert(stockButton() and not dialog.open:peek())
+assert(dialog.confirm.disabled())
+dialog.confirm.on_click()
+assert(#opened == 0, "direct confirm, without review, must stay inert")
+stockButton().on_click()
+assert(dialog.open:peek() and not dialog.confirm.disabled() and #opened == 0)
+local fields = dialog.build()
+assert(has(fields, "Repository: sample/test-repo") and has(fields, "Base: main") and has(fields, "Compare: feature/readme"))
+dialog.open:set(false)
+dialog.confirm.on_click()
+assert(#opened == 0, "cancelled review must never open")
+stockButton().on_click()
+dialog.confirm.on_click()
+assert(#opened == 1 and opened[1] == "https://github.com/sample/test-repo/compare/main...feature/readme?expand=1")
+dialog.confirm.on_click()
+assert(#opened == 1 and not dialog.open:peek(), "review is single-use")
+
+stockButton().on_click()
+activeBranch = table.clone(feature)
+activeBranch.branch, activeBranch.upstream = "feature/other", "origin/feature/other"
+activeBranch.head = string.rep("b", 40)
+dialog.confirm.on_click()
+assert(#opened == 1, "switch before reactive refresh must not open a stale destination")
+refresh()
+assert(not dialog.open:peek() and stockButton())
+stockButton().on_click()
+activePage = "chat-2"
+refresh()
+assert(not stockButton() and not dialog.open:peek())
+dialog.confirm.on_click()
+assert(#opened == 1, "different active session must not use previous approval")
+
+activeSession, activePage = nil, "chat-1"
+loadBranch()
+assert(stockButton(), "a tracked Git slot may use the host's active session if the tab has no local context")
+stockButton().on_click()
+loadBranch({ cwd = "/fixture/new-checkout" })
+assert(not stockButton() and not dialog.open:peek(), "old Git evidence following a new checkout must be withheld")
+loadBranch({ cwd = "/fixture/new-checkout", head = string.rep("c", 40), branch = "feature/docs+api", upstream = "origin/feature/docs+api", remote_url = "git@github.com:sample/test-repo.git" })
+assert(stockButton())
+stockButton().on_click()
+dialog.confirm.on_click()
+assert(opened[2] == "https://github.com/sample/test-repo/compare/main...feature/docs%2Bapi?expand=1")
+assert(#timelines == 5, "real browser handoff must not play fake PR progress")
+print("PASS: trusted pushed GitHub snapshot only; invalid/base/diverged/stale branches hidden; exact explicit one-use review; allowed origin; no simulated outcome")

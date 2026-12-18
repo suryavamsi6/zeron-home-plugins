@@ -283,3 +283,8 @@ zeron.place {
 	at = ".message-assistant >> .md-code.lang-merge-rehearsal",
 	after = card,
 }
+
+zeron.place {
+	at = "slot:git.branch",
+	after = require("./pull_request")(zeron),
+}
