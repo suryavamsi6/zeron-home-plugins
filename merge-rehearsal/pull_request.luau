@@ -1,173 +1,246 @@
 local Button = require("@ds/button")
-local Dialog = require("@ds/dialog").Dialog
-
-local function github(remote)
-	if type(remote) ~= "string" or #remote > 200 then return nil end
-	local owner, repo = string.match(remote, "^https://github%.com/([^/]+)/([^/]+)/?$")
-	if not owner then owner, repo = string.match(remote, "^git@github%.com:([^/]+)/([^/]+)$") end
-	if not owner then owner, repo = string.match(remote, "^ssh://git@github%.com/([^/]+)/([^/]+)$") end
-	if not owner or not repo then return nil end
-	repo = string.gsub(repo, "%.git$", "")
-	if #owner > 39 or not string.match(owner, "^[A-Za-z0-9][A-Za-z0-9%-]*$")
-		or #repo > 100 or repo == "." or repo == ".." or not string.match(repo, "^[A-Za-z0-9_.%-]+$")
-	then return nil end
-	return owner .. "/" .. repo
-end
-
-local function branchName(value)
-	if type(value) ~= "string" or #value == 0 or #value > 240 or not utf8.len(value)
-		or string.match(value, "[%z%c%s~^:?%[%*\\]")
-		or string.find(value, "..", 1, true) or string.find(value, "@{", 1, true) or value == "@"
-		or string.sub(value, 1, 1) == "-" or string.sub(value, 1, 1) == "/"
-		or string.sub(value, -1) == "/" or string.sub(value, -1) == "." or string.find(value, "//", 1, true)
-	then return nil end
-	for part in string.gmatch(value, "[^/]+") do
-		if string.sub(part, 1, 1) == "." or string.sub(part, -5) == ".lock" then return nil end
-	end
-	return value
-end
-
-local function encoded(value)
-	return (string.gsub(value, "[^A-Za-z0-9%-%._~/]", function(c)
-		return string.format("%%%02X", string.byte(c))
-	end))
-end
-
-local function tuple(...)
-	local values = table.pack(...)
-	local parts = {}
-	for i = 1, values.n do
-		local value = tostring(values[i] or "")
-		table.insert(parts, tostring(#value) .. ":" .. value)
-	end
-	return table.concat(parts)
-end
-
-local function identify(branch, session)
-	if type(branch) ~= "table" or type(session) ~= "table" or type(session.id) ~= "string" or session.id == ""
-		or branch.session ~= session.id or type(branch.cwd) ~= "string" or branch.cwd == ""
-		or type(branch.device) ~= "string" or branch.device == "" then return nil end
-	return tuple(branch.session, branch.device, branch.cwd)
-end
-
-local function qualify(branch, scope)
-	if not scope then return nil end
-	local repo = github(branch.remote_url)
-	local head = branchName(branch.branch)
-	local remote = branch.remote
-	if not repo or not head or type(remote) ~= "string" or not string.match(remote, "^[A-Za-z0-9_.%-]+$")
-		or branch.upstream ~= remote .. "/" .. head or type(branch.base) ~= "string"
-		or string.sub(branch.base, 1, #remote + 1) ~= remote .. "/" then return nil end
-	local base = branchName(string.sub(branch.base, #remote + 2))
-	local oid = branch.head
-	local count = branch.base_ahead
-	if not base or head == base or type(oid) ~= "string" or not string.match(oid, "^%x+$") or (#oid ~= 40 and #oid ~= 64)
-		or branch.pushed ~= true or branch.ahead ~= 0 or branch.behind ~= 0
-		or type(count) ~= "number" or count < 1 or count == math.huge or count ~= math.floor(count) then return nil end
-	local evidence = tuple(repo, remote, base, head, oid, count)
-	return {
-		evidence = evidence,
-		key = tuple(scope, evidence),
-		repo = repo,
-		base = base,
-		head = head,
-		url = "https://github.com/" .. repo .. "/compare/" .. encoded(base) .. "..." .. encoded(head) .. "?expand=1",
-	}
-end
+local Links = require("./pull_request_link")
+local Direct = require("./github_submit")
+local Motion = require("@ds/motion")
 
 return function(zeron)
-	return function()
-		local readBranch = zeron.live("git_branch")
-		local readScopedSession = zeron.live("session")
-		local pageSession = ui.shared("zeron.page_session", nil)
-		local function readSession()
-			local page = pageSession:get()
-			local scoped = readScopedSession()
-			if type(page) ~= "string" or page == "" or (scoped ~= nil and (type(scoped) ~= "table" or scoped.id ~= page)) then return nil end
-			return { id = page }
+	local route = ui.shared("zeron.route", { name = "home" })
+	local page = ui.shared("zeron.page_session", nil)
+	local active = ui.state("merge-rehearsal.pr-card", nil :: any)
+	-- No approval or prepared plan survives a plugin reload.
+	active:set(nil)
+	local generation = 0
+
+	local function windowScope()
+		local here = route:get()
+		if type(here) ~= "table" or here.name ~= "session" or type(here.session) ~= "string"
+			or here.session == "" or page:get() ~= here.session then return nil end
+		return here.session, if type(here.project) == "string" then here.project else nil
+	end
+
+	local function replyLink(message)
+		if type(message) ~= "table" or message.role ~= "assistant"
+			or type(message.id) ~= "string" or message.id == "" then return nil end
+		return Links.find(message.text)
+	end
+
+	local function isCurrent(pick)
+		if not pick then return false end
+		local sid, project = windowScope()
+		if sid ~= pick.session or project ~= pick.project then return false end
+		local link = replyLink(zeron.context_of("message", pick.message))
+		return link ~= nil and link.url == pick.url
+	end
+
+	local engine = Direct.new(Direct.stock(zeron), function()
+		local model = active:get()
+		return model ~= nil and isCurrent(model.pick)
+	end)
+
+	local function clear()
+		active:set(nil)
+		engine:cancel()
+	end
+
+	ui.effect(function()
+		local model = active:get()
+		if model and not isCurrent(model.pick) then clear() end
+	end)
+
+	local function publish(pick, stage, plan, result)
+		local old = active:peek()
+		if old and old.pick.token == pick.token and isCurrent(pick) then
+			active:set({ pick = pick, stage = stage, plan = plan, result = result })
 		end
-		local available, reviewed = ui.use_state(nil), ui.use_state(nil)
-		local open = ui.use_state(false)
-		local lastScope, lastEvidence, waitForNew = nil, nil, nil
-		ui.effect(function()
-			local branch = readBranch()
-			local scope = identify(branch, readSession())
-			local next = qualify(branch, scope)
-			-- The stock Git view can temporarily pair a new checkout with
-			-- its prior status. On a scope switch, don't reuse identical
-			-- Git evidence until the native view reports a new snapshot.
-			if scope and lastScope and scope ~= lastScope then waitForNew = lastEvidence end
-			if scope then lastScope = scope end
-			if next and next.evidence == waitForNew then next = nil end
-			if next then lastEvidence, waitForNew = next.evidence, nil end
-			available:set(next)
-			local approval = reviewed:peek()
-			if approval and (not next or approval.key ~= next.key) then
-				reviewed:set(nil)
-				open:set(false)
-			end
+	end
+
+	local function select(readSession, readMessage)
+		local scope, message = readSession(), readMessage()
+		local sid, project = windowScope()
+		local link = replyLink(message)
+		if not sid or type(scope) ~= "table" or scope.id ~= sid or not link then return end
+		local was = active:peek()
+		if was and was.stage == "submitting" then return end
+		clear()
+		generation += 1
+		local pick = { session = sid, project = project, message = message.id, url = link.url, token = generation }
+		active:set({ pick = pick, stage = "checking", link = link })
+		engine:prepare({ repo = link.repo, head = link.head, base = link.base }, function(plan)
+			publish(pick, if plan then "ready" else "unavailable", plan, nil)
 		end)
-		local function current()
-			local branch = readBranch()
-			local watching = available:peek()
-			local fresh = qualify(branch, identify(branch, readSession()))
-			return if fresh and watching and fresh.key == watching.key then fresh else nil
+	end
+
+	local function confirm(token)
+		local model = active:peek()
+		if not model or model.pick.token ~= token or model.stage ~= "ready" or not model.plan
+			or model.plan.existing or not isCurrent(model.pick) then return end
+		local pick, plan = model.pick, model.plan
+		publish(pick, "submitting", plan, nil)
+		engine:submit(plan, function(result)
+			publish(pick, if result then "done" else "failed", plan, result)
+		end)
+	end
+
+	zeron.place {
+		-- Stock Zeron only mounts the hovered, non-streaming message action row.
+		at = ".message-actions",
+		after = function()
+			local readSession, readMessage = zeron.live("session"), zeron.live("message")
+			local alive = true
+			ui.on_cleanup(function() alive = false end)
+			return ui.show(function()
+				local scope, sid = readSession(), windowScope()
+				return sid ~= nil and type(scope) == "table" and scope.id == sid and replyLink(readMessage()) ~= nil
+			end, Button {
+				"Create PR", id = "merge-rehearsal-pick-pr", tone = "secondary", size = "xs",
+				tooltip = "Prepare a pull request for review",
+				on_click = function() if alive then select(readSession, readMessage) end end,
+			})
+		end,
+	}
+
+	local function reviewCard(token)
+		local function model()
+			local row = active:get()
+			return if row and row.pick.token == token and isCurrent(row.pick) then row else nil
 		end
-		local function canOpen()
-			local approved = reviewed:get()
-			local latest = available:get()
-			return approved ~= nil and latest ~= nil and approved.key == latest.key
-		end
-		local function reviewField(label, key)
-			return ui.text {
-				function()
-					local target = reviewed:get()
-					return if target then label .. target[key] else ""
-				end,
-				literal = true, wrap = true, color = "$text.primary", font = "$font.mono", text_size = "$font.size.sm",
+
+		local function field(label, pickValue)
+			return ui.row {
+				w_full = true, gap = "$space.2", wrap = true, min_w = 0,
+				ui.text { label, color = "$text.secondary", text_size = "$font.size.xs", literal = true },
+				ui.text { function()
+					local row = model()
+					return if row then pickValue(row) else ""
+				end, color = "$text.primary", text_size = "$font.size.sm", font = "$font.mono", literal = true, wrap = true, min_w = 0 },
 			}
 		end
 
-		return ui.row {
-			shrink = 0, items = "center",
-			ui.show(function() return available:get() ~= nil end, Button {
-				"Create PR",
-				id = "merge-rehearsal-create-pr",
-				tone = "secondary", size = "xs",
-				tooltip = "Review on GitHub. The plugin won't submit a pull request.",
-				on_click = function()
-					local next = current()
-					if not next then return end
-					reviewed:set(next)
-					open:set(true)
-				end,
-			}),
-			Dialog {
-				open = open,
-				title = "Review pull request destination",
-				body = "Zeron reports a pushed branch with commits ahead of the base shown below. Review the comparison on GitHub and submit there. This plugin won't commit, push, submit, or merge.",
-				cancel = "Cancel",
-				confirm = {
-					label = "Open GitHub compare",
-					disabled = function() return not canOpen() end,
-					keep_open = true,
-					on_click = function()
-						local approval = reviewed:peek()
-						local latest = current()
-						if not open:peek() or not approval or not latest or approval.key ~= latest.key then return end
-						open:set(false)
-						reviewed:set(nil)
-						zeron.open_url(latest.url)
+		local function target(key)
+			return function(row)
+				local linked = replyLink(zeron.context_of("message", row.pick.message))
+				return if row.plan and row.plan[key] then row.plan[key]
+					elseif linked and linked[key] then linked[key]
+					else "Not verified yet"
+			end
+		end
+
+		local function is(stage)
+			local row = model()
+			return row ~= nil and row.stage == stage
+		end
+
+		local function existing()
+			local row = model()
+			return if row and row.result then row.result.url
+				elseif row and row.plan then row.plan.existing
+				else nil
+		end
+
+		local function openFallback()
+			local row = active:peek()
+			if not row or row.pick.token ~= token or not isCurrent(row.pick)
+				or (row.stage ~= "unavailable" and row.stage ~= "failed") then return end
+			local current = replyLink(zeron.context_of("message", row.pick.message))
+			if not current or current.url ~= row.pick.url then return end
+			clear()
+			zeron.open_url(current.url)
+		end
+
+		local function motionIn(dx, delay)
+			local running = nil
+			ui.on_cleanup(function() if running then running:revert() end end)
+			ui.effect(function()
+				if Motion.reduced() and running then running:revert(); running = nil end
+			end)
+			return function(el)
+				if not Motion.reduced_now() then
+					running = anime.animate(el, { opacity = { 0, 1 }, y = { dx, 0 }, delay = delay, duration = 190, ease = "out(3)" })
+				end
+			end
+		end
+
+		return ui.column {
+			id = "merge-rehearsal-pr-review", w_full = true, max_w = 720, min_w = 0,
+			pointer_events = "none", rounded = "$radius.lg", border = 1, border_color = "$border",
+			bg = "$surface.raised", gap = "$space.2", p = "$space.3", on_mount = motionIn(7, 0),
+			ui.row {
+				w_full = true, gap = "$space.2", wrap = true, items = "center",
+				ui.text { "Pull request", grow = 1, color = "$text.primary", text_size = "$font.size.md", literal = true },
+				ui.text {
+					function()
+						local row = model()
+						if not row then return "" end
+						if row.stage == "checking" then return "Checking branches" end
+						if row.stage == "submitting" then return "Creating on GitHub" end
+						if row.stage == "done" or (row.plan and row.plan.existing) then return "Open on GitHub" end
+						if row.stage == "ready" then return "Ready to create" end
+						return "Direct creation unavailable"
 					end,
+					color = "$text.secondary", text_size = "$font.size.xs", literal = true,
 				},
-				build = function()
-					return ui.column { w_full = true, gap = "$space.2",
-						reviewField("Repository: ", "repo"),
-						reviewField("Base: ", "base"),
-						reviewField("Compare: ", "head"),
-					}
+			},
+			ui.row {
+				w_full = true, border = 1, border_color = "$border", rounded = "$radius.md", p = "$space.2", gap = "$space.2",
+				on_mount = motionIn(4, 42),
+				ui.column {
+					w = 10, items = "center", justify = "between", relative = true,
+					ui.div { absolute = true, top = 5, bottom = 5, left = 4, w = 1, bg = "$border" },
+					ui.div { w = 8, h = 8, rounded = 4, bg = "$accent" },
+					ui.div { w = 8, h = 8, rounded = 4, bg = "$text.secondary" },
+				},
+				ui.column {
+					grow = 1, min_w = 0, gap = "$space.1",
+					field("Repository", target("repo")), field("Head", target("head")), field("Base", target("base")),
+					ui.show(function() local row = model(); return row ~= nil and row.plan ~= nil end, field("PR title", target("title"))),
+				},
+			},
+			ui.text {
+				function()
+					if is("done") then return "GitHub confirmed this pull request." end
+					if is("failed") or is("unavailable") then return "Check GitHub manually. Nothing will be pushed from here." end
+					return "Only the pull request will be created. No commits or pushes."
 				end,
+				literal = true, color = "$text.secondary", text_size = "$font.size.xs", wrap = true,
+			},
+			ui.row {
+				w_full = true, gap = "$space.2", wrap = true,
+				ui.show(function() return is("ready") and existing() == nil end, Button {
+					"Create pull request", tone = "primary", size = "xs", pointer_events = "auto", on_click = function() confirm(token) end,
+				}),
+				ui.show(function() return existing() ~= nil end, Button {
+					"View pull request", tone = "secondary", size = "xs", pointer_events = "auto", on_click = function()
+						local link = existing()
+						if link then zeron.open_url(link) end
+					end,
+				}),
+				ui.show(function() return is("unavailable") or is("failed") end, Button {
+					"Open GitHub form manually", tone = "secondary", size = "xs", pointer_events = "auto", on_click = openFallback,
+				}),
+				ui.show(function() return not is("submitting") end, Button {
+					"Dismiss", tone = "secondary", size = "xs", pointer_events = "auto", on_click = function()
+						local row = active:peek()
+						if row and row.pick.token == token and row.stage ~= "submitting" then clear() end
+					end,
+				}),
 			},
 		}
 	end
+
+	zeron.place {
+		at = "#chat-composer",
+		before = function()
+			-- Stock's #chat-composer-dock is absolute and is the containing
+			-- block. The SDK's plain wrapper is not relative. Only our
+			-- controls opt into pointer input; the overlay occupies no flow box.
+			return ui.row {
+				absolute = true, left = 0, right = 0, bottom = "100%",
+				justify = "center", pointer_events = "none", px = "$space.4", pb = "$space.7",
+				ui.presence(function()
+					local row = active:get()
+					return if row and isCurrent(row.pick) then tostring(row.pick.token) else nil
+				end, function(key) return reviewCard(tonumber(key)) end, { w_full = true, max_w = 720, pointer_events = "none" }),
+			}
+		end,
+	}
 end
