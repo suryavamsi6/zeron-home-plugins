@@ -284,7 +284,4 @@ zeron.place {
 	after = card,
 }
 
-zeron.place {
-	at = "slot:git.branch",
-	after = require("./pull_request")(zeron),
-}
+require("./pull_request")(zeron)
