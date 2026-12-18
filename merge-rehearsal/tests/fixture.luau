@@ -1,7 +1,9 @@
 local placement, pickPlacement, reviewPlacement
 local activeSession, activePage, activeRoute, activeMessage
 local messages = {}
-local opened = {}
+local opened, motions = {}, {}
+local prepared, submitted, disposeCount = {}, {}, 0
+local prepareCallback, submitCallback
 local appReduced, systemReduced = false, false
 local timelines, effects, disposes = {}, {}, {}
 function require(name)
@@ -11,7 +13,7 @@ function require(name)
 			return {
 				place = function(spec)
 					if spec.at == "#chat-composer" then assert(not reviewPlacement); reviewPlacement = spec
-					elseif spec.at == "#transcript >> .message-assistant >> .message-actions" then assert(not pickPlacement); pickPlacement = spec
+					elseif spec.at == ".message-actions" then assert(not pickPlacement); pickPlacement = spec
 					else assert(not placement); placement = spec end
 				end,
 				live = function(key)
@@ -25,6 +27,18 @@ function require(name)
 				open_url = function(url) table.insert(opened, url) end,
 			}
 		end
+	elseif name == "./github_submit" then
+		return {
+			stock = function(_) return "mock-cli" end,
+			new = function(run, isCurrent)
+				assert(run == "mock-cli")
+				return {
+					prepare = function(_, target, cb) assert(isCurrent()); table.insert(prepared, target); prepareCallback = cb end,
+					submit = function(_, plan, cb) assert(isCurrent()); table.insert(submitted, plan); submitCallback = cb end,
+					cancel = function() disposeCount += 1 end,
+				}
+			end,
+		}
 	elseif name == "./pull_request" then
 		return loadReview()
 	elseif name == "./pull_request_link" then
@@ -48,18 +62,25 @@ local function node(kind)
 end
 ui = {
 	use_state = state, ref = function() return {} end,
-	state = function(key, value) assert(key == "merge-rehearsal.pr-selection"); return state(value) end,
+	state = function(key, value) assert(key == "merge-rehearsal.pr-card"); return state(value) end,
 	computed = function(fn) return { get = fn } end,
 	shared = function(key)
 		assert(key == "zeron.page_session" or key == "zeron.route")
 		return { get = function() return if key == "zeron.route" then activeRoute else activePage end }
 	end,
 	column = node("column"), row = node("row"), div = node("div"), text = node("text"),
+	presence = function(test, build, opts)
+		return { kind = "presence", test = test, build = build, opts = opts }
+	end,
 	show = function(test, child) return { kind = "conditional", test = test, child } end,
 	effect = function(fn) table.insert(effects, fn); fn() end,
 	on_cleanup = function(fn) table.insert(disposes, fn) end,
 }
 anime = {
+	animate = function(_, params)
+		local a={params=params,reverted=false}; function a:revert() self.reverted=true end
+		table.insert(motions,a); return a
+	end,
 	createTimeline = function(config)
 		assert(config.autoplay == false)
 		local t = { callbacks = {}, animations = {}, reverted = false, started = false }
@@ -75,6 +96,12 @@ anime = {
 	end,
 }
 local function visit(tree, fn, showAll)
+	if tree.kind == "presence" then
+		local key = tree.test()
+		if key == nil then tree.cached, tree.last = nil,nil; return end
+		if key ~= tree.last then tree.last, tree.cached = key, tree.build(key) end
+		return visit(tree.cached, fn, showAll)
+	end
 	if tree.kind == "conditional" and not showAll and not tree.test() then return end
 	fn(tree)
 	for _, child in ipairs(tree) do
@@ -267,6 +294,11 @@ for _, reject in ipairs({
 	assert(not Links.parse(reject), reject)
 end
 assert(Links.find(create).url == create)
+assert(Links.find("[" .. create .. "](" .. create .. ")").url == create)
+assert(Links.find("[" .. create .. "](<" .. create .. ">)").url == create)
+assert(not Links.find("[" .. compare .. "](" .. create .. ")"), "URL label must equal destination")
+assert(not Links.find("![" .. create .. "](" .. create .. ")"), "images cannot offer a PR")
+
 assert(Links.find("Open the [pull request](" .. create .. ") here.").url == create)
 assert(Links.find("Open <" .. create .. ">").url == create)
 assert(Links.find("PR URL: " .. create .. "\n" .. create).url == create)
@@ -287,80 +319,79 @@ print("PASS: exact permitted GitHub create/compare links, branch labels, quoted/
 local function action(tree, label)
 	return find(tree, function(n) return n.kind == "button" and n[1] == label end)
 end
-local function openFrom(tree)
-	return action(tree, "Open on GitHub")
-end
 local function at(session, id, project)
 	activePage, activeRoute = session, { name = "session", session = session, project = project }
 	activeSession, activeMessage = { id = session }, id
+	for _, effect in ipairs(effects) do effect() end
 end
-
-assert(pickPlacement.at == "#transcript >> .message-assistant >> .message-actions")
-assert(reviewPlacement.at == "#chat-composer")
-messages["reply-a"] = { id = "reply-a", role = "assistant", text = "[Open the pull request](" .. create .. ")" }
-messages["reply-b"] = { id = "reply-b", role = "assistant", text = compare }
-messages["user-a"] = { id = "user-a", role = "user", text = create }
-at("chat-a", "reply-a", "project-a")
-local composer = reviewPlacement.before()
-assert(not openFrom(composer) and #opened == 0)
-local pick = pickPlacement.after()
-assert(action(pick, "Create PR") and not openFrom(composer) and #opened == 0, "not automatic browser or composer action")
-activeMessage = "user-a"
-assert(not action(pickPlacement.after(), "Create PR"), "user message cannot offer a link")
-activeMessage = "unpublished-lane-reply"
-assert(not action(pickPlacement.after(), "Create PR"), "unpublished pane fails closed")
-activeSession, activeMessage = { id = "chat-b" }, "reply-b"
-assert(not action(pickPlacement.after(), "Create PR"), "other session fails closed")
-button(pick, "Create PR")()
-assert(openFrom(composer) and #opened == 0)
-assert(has(composer, "Repository: suryavamsi6/wcleaner") and has(composer, "Branch: docs/readme-refresh"))
-assert(has(composer, create) and not has(composer, "Base: main"))
-local confirm = button(composer, "Open on GitHub")
-button(composer, "Dismiss")()
-confirm()
-assert(#opened == 0 and not openFrom(composer))
-
-button(pick, "Create PR")()
-confirm()
-confirm()
-assert(#opened == 1 and opened[1] == create and not openFrom(composer), "only exact displayed URL opens, once")
-
-button(pick, "Create PR")()
-messages["reply-a"].text = compare
-confirm()
-assert(#opened == 1 and not openFrom(composer), "a changed source reply cannot open either URL with an old approval")
+local function modalStatus(root)
+	return find(root, function(n) return n.id == "merge-rehearsal-pr-review" end)
+end
+assert(pickPlacement.at == ".message-actions" and reviewPlacement.at == "#chat-composer")
+messages["reply-a"]={id="reply-a",role="assistant",text="[Open the pull request]("..create..")"}
+messages["reply-b"]={id="reply-b",role="assistant",text=compare}
+messages["user-a"]={id="user-a",role="user",text=create}
+at("chat-a","reply-a","project-a")
+local dock=reviewPlacement.before()
+assert(dock.absolute and dock.left == 0 and dock.right == 0 and dock.bottom == "100%")
+assert(dock.pointer_events=="none" and dock.pb=="$space.7")
+local trigger=pickPlacement.after()
+local loseHover=disposes[#disposes]
+assert(action(trigger,"Create PR") and not modalStatus(dock) and #prepared==0)
+button(trigger,"Create PR")()
+assert(#prepared==1 and #submitted==0 and #opened==0 and has(dock,"Checking branches"))
+assert(prepared[1].repo=="suryavamsi6/wcleaner" and prepared[1].head=="docs/readme-refresh")
+loseHover()
+assert(modalStatus(dock) and not action(dock,"Create pull request"), "card outlives reply hover; no submission during prepare")
+local again=reviewPlacement.before()
+assert(modalStatus(again), "card survives composer remount")
+local card=modalStatus(again)
+assert(card.pointer_events=="none")
+card.on_mount({})
+assert(#motions==1 and motions[1].params.duration==190)
+systemReduced=true
 for _, effect in ipairs(effects) do effect() end
-messages["reply-a"].text = create
-assert(not openFrom(composer), "stale review cannot reappear")
-
-button(pick, "Create PR")()
-at("chat-b", "reply-b", "project-b")
-local anotherComposer = reviewPlacement.before()
-confirm()
-assert(#opened == 1 and not openFrom(composer) and not openFrom(anotherComposer), "no cross-chat review")
+assert(motions[1].reverted)
+modalStatus(reviewPlacement.before()).on_mount({})
+assert(#motions==1,"reduced motion never starts entrance")
+systemReduced=false
+local planA={repo="suryavamsi6/wcleaner",head="docs/readme-refresh",base="main",title="Refresh README"}
+prepareCallback(planA)
+assert(has(again,"Ready to create") and has(again,"main") and has(again,"Refresh README"))
+local createNow=button(again,"Create pull request")
+assert(action(again,"Create pull request").pointer_events=="auto")
+createNow(); createNow()
+assert(#submitted==1 and submitted[1]==planA and #opened==0 and has(again,"Creating on GitHub"))
+assert(not action(again,"Dismiss"), "write in flight cannot be silently dismissed/retried")
+submitCallback({url="https://github.com/suryavamsi6/wcleaner/pull/40",number=40,existing=false})
+assert(has(again,"GitHub confirmed this pull request.") and #opened==0)
+button(again,"View pull request")()
+assert(opened[1]=="https://github.com/suryavamsi6/wcleaner/pull/40")
+button(again,"Dismiss")()
+assert(not modalStatus(dock))
+at("chat-a","user-a","project-a")
+assert(not action(pickPlacement.after(),"Create PR"))
+at("chat-a","reply-a","project-a")
+local nextPick=pickPlacement.after()
+button(nextPick,"Create PR")()
+prepareCallback(planA)
+local stale=button(dock,"Create pull request")
+messages["reply-a"].text=compare
+stale()
+assert(#submitted==1 and not modalStatus(dock))
 for _, effect in ipairs(effects) do effect() end
-local anotherPick = pickPlacement.after()
-button(anotherPick, "Create PR")()
-assert(openFrom(anotherComposer) and has(anotherComposer, "Base: main") and has(anotherComposer, compare))
-assert(not openFrom(composer))
-local confirmB = button(anotherComposer, "Open on GitHub")
-activeRoute.project = "new-project"
-confirmB()
-assert(#opened == 1 and not openFrom(anotherComposer), "project route change disarms old review")
-for _, effect in ipairs(effects) do effect() end
-activeRoute.project = "project-b"
-assert(not openFrom(anotherComposer))
-button(anotherPick, "Create PR")()
-confirmB()
-assert(#opened == 2 and opened[2] == compare)
-
-at("chat-a", "reply-a", "project-a")
-assert(not openFrom(composer), "returning to a chat does not reuse approval")
-local oldPick = pickPlacement.after()
-local cleanup = disposes[#disposes]
-local selectOld = button(oldPick, "Create PR")
-cleanup()
-selectOld()
-assert(not openFrom(composer), "unmounted reply callbacks stay inert")
-assert(#timelines == 5, "real handoff does not replay a simulated outcome")
-print("PASS: completed reply placement, explicit read-only review above composer, unknown/other session and user rejection, no cross-chat leak, stale/cancelled and unmounted actions inert")
+messages["reply-a"].text=create
+assert(not modalStatus(dock), "stale source cannot reappear")
+button(nextPick,"Create PR")()
+prepareCallback(planA)
+stale=button(dock,"Create pull request")
+at("chat-b","reply-b","project-b")
+stale()
+assert(#submitted==1 and not modalStatus(dock))
+button(pickPlacement.after(),"Create PR")()
+assert(#prepared==4 and prepared[4].base=="main" and prepared[4].head=="changes/new+api")
+prepareCallback(nil,"mock auth failure")
+assert(not action(dock,"Create pull request") and has(dock,"Direct creation unavailable"))
+button(dock,"Open GitHub form manually")()
+assert(opened[2]==compare and #submitted==1 and not modalStatus(dock))
+print("PASS: absolute dock anchor/pointer policy, playback/reduced motion, exact reviewed second click, route/source/remount safety, fallback")

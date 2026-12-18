@@ -1,13 +1,17 @@
 {
   "id": "merge-rehearsal",
   "name": "Merge Rehearsal",
-  "version": "0.3.0",
-  "description": "An animated sample merge rehearsal and a reviewed GitHub PR link from an assistant reply.",
+  "version": "0.4.0",
+  "description": "Sample merge rehearsal and scoped, explicit GitHub pull request creation.",
   "entry": "init.luau",
   "permissions": [
     "ui.add",
     "messages.read",
-    "links.open"
+    "links.open",
+    "commands"
   ],
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "commands": [
+    "gh"
+  ]
 }

@@ -76,9 +76,11 @@ local function find(text)
 			-- themselves URLs, or angle-bracket HTML. Match autolinks/bare URLs
 			-- only as standalone tokens, not inside other link syntax.
 			local unlinked = string.gsub(line, "()%[([^%[%]<>]+)%]%(([^%s%)]+)%)", function(at, label, url)
+				local target = string.match(url, "^<([^<>]+)>$") or url
+				local shown = string.match(label, "^%s*(.-)%s*$")
 				if string.sub(line, math.max(1, at - 1), at - 1) ~= "!"
-					and not string.find(label, "://", 1, true)
-				then add(url) end
+					and (not string.find(shown, "://", 1, true) or shown == target)
+				then add(target) end
 				return " "
 			end)
 			-- Links wrapped by Markdown emphasis/punctuation or a nontrivial
