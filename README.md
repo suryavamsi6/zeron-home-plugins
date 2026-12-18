@@ -10,6 +10,9 @@ Five signed plugins for Zeron. [Screenshots](#screenshots) · [Installation](#in
 | [Commit graph](commit-graph/) | A calendar of commits in the selected project's checkout. |
 | [Pi tokens per second](pi-tps/) | An estimated live token rate in accent color and the measured rate after a reply finishes. |
 
+
+**Development preview:** [Merge Rehearsal](merge-rehearsal/) animates a sample branch graph and conflict resolution in chat. It is unsigned and is not part of the install list.
+
 ## Screenshots
 
 The four widgets below are rendered in Zeron with sample data. The two Pi rates show successive states side by side. Android Mirror shows a running emulator.
