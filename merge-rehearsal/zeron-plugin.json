@@ -1,0 +1,11 @@
+{
+  "id": "merge-rehearsal",
+  "name": "Merge Rehearsal",
+  "version": "0.1.0",
+  "description": "An animated, sample-only merge conflict rehearsal.",
+  "entry": "init.luau",
+  "permissions": [
+    "ui.add"
+  ],
+  "icon": "icon.svg"
+}
